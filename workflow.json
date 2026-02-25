@@ -1,0 +1,141 @@
+{
+  "name": "N8N AGENDAMIENTO - Recordatorio de Citas",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Trigger Programado",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "calendar": "primary",
+        "start": "={{ $now.plus(1, 'hours').toISO() }}",
+        "end": "={{ $now.plus(2, 'hours').toISO() }}",
+        "maxResults": 10
+      },
+      "id": "get-events",
+      "name": "Obtener Próximas Citas",
+      "type": "n8n-nodes-base.googleCalendarTrigger",
+      "typeVersion": 1,
+      "position": [450, 300],
+      "credentials": {
+        "googleCalendarOAuth2": "google-calendar-creds"
+      }
+    },
+    {
+      "parameters": {
+        "functionCode": "const events = $input.first().json;\n\nif (!events || events.length === 0) {\n  return [{json: {skip: true, message: 'No hay citas próximas'}}];\n}\n\nconst formattedEvents = events.map(event => {\n  const startDate = new Date(event.start.dateTime || event.start.date);\n  const endDate = new Date(event.end.dateTime || event.end.date);\n  \n  return {\n    id: event.id,\n    summary: event.summary || 'Sin título',\n    description: event.description || '',\n    start: startDate.toLocaleString('es-ES'),\n    end: endDate.toLocaleString('es-ES'),\n    attendees: event.attendees ? event.attendees.map(a => a.email) : [],\n    sendReminders: true\n  };\n});\n\nreturn formattedEvents.map(e => ({json: e}));"
+      },
+      "id": "format-events",
+      "name": "Formatear Citas",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [650, 300]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.attendees[0] }}",
+        "text": "=📅 *Recordatorio de Cita*\\n\\n*Título:* {{ $json.summary }}\\n\\n🕐 *Hora:* {{ $json.start }}\\n\\n{{ $json.description ? '*Descripción:* ' + $json.description : '' }}\\n\\n¡No olvides tu cita!",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "send-telegram",
+      "name": "Enviar Recordatorio",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [850, 300],
+      "credentials": {
+        "telegramApi": "telegram-creds"
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "sheetId": {
+          "__rl": true,
+          "mode": "url",
+          "value": "https://docs.google.com/spreadsheets/d/TU_SHEET_ID"
+        },
+        "range": "A:E",
+        "columns": {
+          "Titulo": "={{ $json.summary }}",
+          "FechaHora": "={{ $json.start }}",
+          "Descripcion": "={{ $json.description }}",
+          "Asistentes": "={{ $json.attendees.join(', ') }}",
+          "Enviado": "={{ $now.toISO() }}"
+        },
+        "options": {}
+      },
+      "id": "save-log",
+      "name": "Guardar en Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 3,
+      "position": [1050, 300],
+      "credentials": {
+        "googleSheetsOAuth2": "google-sheets-creds"
+      }
+    }
+  ],
+  "connections": {
+    "Trigger Programado": {
+      "main": [
+        [
+          {
+            "node": "Obtener Próximas Citas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Obtener Próximas Citas": {
+      "main": [
+        [
+          {
+            "node": "Formatear Citas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Formatear Citas": {
+      "main": [
+        [
+          {
+            "node": "Enviar Recordatorio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar Recordatorio": {
+      "main": [
+        [
+          {
+            "node": "Guardar en Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {},
+  "id": "agendamiento-citas"
+}
